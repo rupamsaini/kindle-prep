@@ -1,0 +1,14 @@
+base_url: https://rupamsaini.github.io/kindle-prep
+catalog_title: Kindle Interview Prep
+tracks:
+  - id: dsa
+    title: Data Structures & Algorithms
+    summary: Patterns and practice for coding interviews.
+    topics:
+      - id: arrays
+        title: 01. Arrays
+        summary: Linear scans, window invariants and complement lookups.
+        study:
+          - local: content/dsa/arrays/study.md
+        questions:
+          - local: content/dsa/arrays/01-two-sum.md

@@ -1,0 +1,4 @@
+EbookLib>=0.19,<1
+Markdown>=3.6,<4
+PyYAML>=6,<7
+requests>=2.32,<3
