@@ -1,0 +1,97 @@
+name: Prepare topic for review
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+
+concurrency:
+  group: topic-generation
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      slug: ${{ steps.select.outputs.slug }}
+      ready: ${{ steps.upload.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pip install PyYAML requests
+      - id: select
+        run: python automation/generate.py
+        env:
+          SELECT_ONLY: '1'
+      - id: pending
+        if: steps.select.outputs.slug != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ steps.select.outputs.slug }}
+        run: |
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/review/$SLUG" --jq '.[].ref')
+          if grep -Fxq "refs/heads/review/$SLUG" <<< "$ref"; then
+            echo 'exists=true' >> "$GITHUB_OUTPUT"
+            echo "Existing review branch for $SLUG" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.select.outputs.seed == 'false' && steps.pending.outputs.exists != 'true'
+        run: |
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama
+          curl --retry 20 --retry-all-errors --retry-delay 2 -fsS http://localhost:11434/api/version
+          docker exec ollama ollama pull qwen2.5-coder:7b
+      - if: steps.select.outputs.slug != '' && steps.pending.outputs.exists != 'true'
+        run: python automation/generate.py
+      - if: steps.select.outputs.slug != '' && steps.pending.outputs.exists != 'true'
+        env:
+          SLUG: ${{ steps.select.outputs.slug }}
+        run: |
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          folder = Path('content/dsa') / os.environ['SLUG']
+          code, = re.findall(r'^```kotlin\n(.*?)\n```$', (folder/'question.md').read_text(), re.M | re.S)
+          Path('/tmp/Solution.kt').write_text(code)
+          PY
+          kotlinc /tmp/Solution.kt "content/dsa/$SLUG/Checks.kt" -include-runtime -d /tmp/checks.jar
+          timeout 30 docker run --rm --network none --read-only --cap-drop ALL --memory 256m --pids-limit 64 -v /tmp/checks.jar:/checks.jar:ro eclipse-temurin:21-jre java -jar /checks.jar
+          pip install -r requirements.txt
+          python build.py
+          unzip -t "dist/books/dsa-$SLUG-study.epub"
+          unzip -t "dist/books/dsa-$SLUG-questions.epub"
+      - uses: actions/upload-artifact@v4
+        id: upload
+        if: steps.select.outputs.slug != '' && steps.pending.outputs.exists != 'true'
+        with:
+          name: reviewed-input
+          path: |
+            sources.yaml
+            content/dsa/${{ steps.select.outputs.slug }}/
+          retention-days: 3
+
+  review:
+    needs: generate
+    if: needs.generate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: reviewed-input
+      - env:
+          SLUG: ${{ needs.generate.outputs.slug }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git switch -c "review/$SLUG"
+          git add -- sources.yaml "content/dsa/$SLUG"
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Prepare $SLUG packs for review"
+          git push origin "HEAD:refs/heads/review/$SLUG"
+          echo "Review: https://github.com/$GITHUB_REPOSITORY/compare/main...review/$SLUG?expand=1" >> "$GITHUB_STEP_SUMMARY"
+          gh pr create --base main --head "review/$SLUG" --title "Review $SLUG study and question packs" --body "Kotlin checks passed and both EPUBs built. Review the explanation, examples and solution before merging."

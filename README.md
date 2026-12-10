@@ -27,3 +27,15 @@ Push the project to a GitHub repository. Under Settings → Pages, select **GitH
 Append a topic to a track's topics list in sources.yaml, in the desired reading order. Follow the Arrays entry for the id, title, summary, study and questions fields. Use simple ASCII IDs with letters, digits, underscores or hyphens. Give each source either a local path relative to the repository root or a raw Markdown URL. Each source becomes a chapter in list order. Its first level-one heading supplies the chapter title. An empty list skips that pack.
 
 Place `<!-- pagebreak -->` on its own line between sections to start hints or solutions on a fresh page. Rebuild after editing. Treat dist/books and dist/opds as generated output.
+
+## Queue a topic for review
+
+Append one line to `topics.txt` on main, for example:
+
+    Binary Search — Find the First Matching Index
+
+Use a unique topic name before the spaced em dash. The Monday 08:47 IST workflow picks the first topic missing from the DSA manifest. To start immediately, run **Prepare topic for review** from Actions. The first Sliding Window draft uses a bundled worked example. Other topics use a local Ollama model on the Actions runner and require no model API key. Generation can take several minutes or fail if the draft does not compile or pass its checks. Rerun after a failure.
+
+Actions extracts the exact Kotlin block from the question, compiles it with the generated checks, runs it in a network-isolated container, and builds both EPUBs before pushing a review branch. Read the proposed material and test expectations before merging. Merge publishes it at the existing catalog URL. An existing review branch pauses the queue until merged or deleted. To skip a topic, remove its queue line.
+
+The review job attempts to open a PR. If repository policy blocks Actions from creating PRs, use the compare link in the run summary to open it. The tested branch is preserved.
